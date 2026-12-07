@@ -8,7 +8,12 @@ import {
 	Delete,
 	UseGuards,
 	Query,
+	UploadedFile,
+	UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiBody, ApiConsumes } from '@nestjs/swagger';
+import { ImageService, MAX_IMAGE_BYTES, type UploadedImage } from '../images/image.service';
 import { CarService } from './car.service';
 import { CreateCarDto } from './dto/create-car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
@@ -19,7 +24,17 @@ import { Roles } from 'src/common/decorators/roles.decorator';
 
 @Controller('cars')
 export class CarController {
-	constructor(private readonly carService: CarService) {}
+	constructor(private readonly carService: CarService, private readonly imageService: ImageService) {}
+
+	@Post('images')
+	@UseGuards(JwtAuthGuard, RolesGuard)
+	@Roles('admin')
+	@UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX_IMAGE_BYTES, files: 1 } }))
+	@ApiConsumes('multipart/form-data')
+	@ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
+	async uploadImage(@UploadedFile() file: UploadedImage) {
+		return { url: await this.imageService.upload(file, 'cars') };
+	}
 
 	@Post()
 	@UseGuards(JwtAuthGuard, RolesGuard)

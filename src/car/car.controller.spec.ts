@@ -3,6 +3,7 @@ import { CarController } from './car.controller';
 import { CarService } from './car.service';
 import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { QueryCarDto } from './dto/query-car.dto';
+import { ImageService } from '../images/image.service';
 
 describe('CarController', () => {
 	let controller: CarController;
@@ -13,7 +14,7 @@ describe('CarController', () => {
 		jest.clearAllMocks();
 		const module: TestingModule = await Test.createTestingModule({
 			controllers: [CarController],
-			providers: [{ provide: CarService, useValue: carService }],
+			providers: [{ provide: CarService, useValue: carService }, { provide: ImageService, useValue: {} }],
 		}).compile();
 
 		controller = module.get<CarController>(CarController);
@@ -23,7 +24,7 @@ describe('CarController', () => {
 		const query = await pipe.transform({
 			startDate: '2027-01-01T08:00:00Z',
 			endDate: '2027-01-02T12:00:00Z',
-		}, { type: 'query', metatype: QueryCarDto });
+		}, { type: 'query', metatype: QueryCarDto }) as QueryCarDto;
 		carService.getAllCars.mockResolvedValue([]);
 		expect(await controller.getAllCars(query)).toEqual([]);
 		expect(carService.getAllCars).toHaveBeenCalledWith(query);

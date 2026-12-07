@@ -1,5 +1,6 @@
 import {
 	IsArray,
+	ArrayMaxSize,
 	IsEnum,
 	IsNotEmpty,
 	IsNumber,
@@ -53,6 +54,7 @@ export class CreateCarDto {
 	image?: string;
 
 	@IsArray()
+	@ArrayMaxSize(10)
 	@IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { each: true })
 	@IsOptional()
 	images?: string[];

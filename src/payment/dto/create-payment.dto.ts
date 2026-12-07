@@ -4,10 +4,11 @@ import {
     Matches,
     Length,
     IsNumberString,
+    IsMongoId,
 } from 'class-validator';
 
 export class CreatePaymentDto {
-    @IsString()
+    @IsMongoId()
     @IsNotEmpty()
     bookingId: string;
 

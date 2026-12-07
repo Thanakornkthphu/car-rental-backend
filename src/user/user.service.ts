@@ -2,16 +2,20 @@ import {
 	BadRequestException,
 	ConflictException,
 	Injectable,
+	NotFoundException,
 } from '@nestjs/common';
 import { User, UserDocument } from './schemas/user.schema';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { isDuplicateKeyError } from 'src/Utils/Utils';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+import { ImageService, UploadedImage } from '../images/image.service';
 
 @Injectable()
 export class UserService {
 	constructor(
 		@InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+		private readonly imageService: ImageService,
 	) {}
 
 	async createUser(user: Partial<User>): Promise<UserDocument> {
@@ -38,9 +42,28 @@ export class UserService {
 			name: user.name,
 			email: user.email,
 			role: user.role,
+			avatarUrl: user.avatarUrl ?? null,
 			createdAt: user.createdAt,
 			updatedAt: user.updatedAt,
 		};
+	}
+
+	async updateProfile(id: string, input: UpdateProfileDto) {
+		try {
+			const user = await this.userModel.findByIdAndUpdate(id, { $set: input }, { returnDocument: 'after', runValidators: true }).exec();
+			if (!user) throw new NotFoundException('User not found');
+			return this.findUserById(id);
+		} catch (error) {
+			if (isDuplicateKeyError(error)) throw new ConflictException('This email is already in use');
+			throw error;
+		}
+	}
+
+	async updateAvatar(id: string, file: UploadedImage) {
+		const avatarUrl = await this.imageService.upload(file, 'avatars');
+		const user = await this.userModel.findByIdAndUpdate(id, { $set: { avatarUrl } }).exec();
+		if (!user) throw new NotFoundException('User not found');
+		return this.findUserById(id);
 	}
 
 	async findAllUsers() {

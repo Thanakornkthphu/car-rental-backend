@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getModelToken } from '@nestjs/mongoose';
+import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import { BookingService } from './booking.service';
 import { Booking } from './schemas/booking.schema';
 import { CarService } from '../car/car.service';
@@ -9,24 +9,27 @@ describe('BookingService', () => {
 	const bookingModel = {
 		findOne: jest.fn(),
 		create: jest.fn(),
+		updateMany: jest.fn(),
 	};
 
 	beforeEach(async () => {
 		jest.clearAllMocks();
-		bookingModel.findOne.mockReturnValue({ exec: jest.fn().mockResolvedValue(null) });
-		bookingModel.create.mockImplementation(async (booking) => ({
+		bookingModel.updateMany.mockReturnValue({ exec: jest.fn().mockResolvedValue({}) });
+		bookingModel.findOne.mockReturnValue({ session: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue(null) }) });
+		bookingModel.create.mockImplementation(([booking]: [Record<string, unknown>]) => Promise.resolve([{
 			...booking,
 			_id: 'booking-id',
 			status: 'pending',
-		}));
+		}]));
 		const module: TestingModule = await Test.createTestingModule({
 			providers: [
 				BookingService,
+				{ provide: getConnectionToken(), useValue: { transaction: (work: (session: object) => unknown) => work({}) } },
 				{ provide: getModelToken(Booking.name), useValue: bookingModel },
 				{
 					provide: CarService,
 					useValue: {
-						findById: jest.fn().mockResolvedValue({
+						lockForBooking: jest.fn().mockResolvedValue({
 							_id: 'car-id',
 							status: 'available',
 							pricePerDay: 1000,
@@ -41,7 +44,7 @@ describe('BookingService', () => {
 
 	it('rejects a car booked after the availability search', async () => {
 		bookingModel.findOne.mockReturnValue({
-			exec: jest.fn().mockResolvedValue({ _id: 'another-booking' }),
+			session: jest.fn().mockReturnValue({ exec: jest.fn().mockResolvedValue({ _id: 'another-booking' }) }),
 		});
 		await expect(service.create('user-id', {
 			car: 'car-id',
@@ -69,7 +72,8 @@ describe('BookingService', () => {
 
 		expect(result.booking.totalPrice).toBe(expectedDays * 1000);
 		expect(bookingModel.create).toHaveBeenCalledWith(
-			expect.objectContaining({ totalPrice: expectedDays * 1000 }),
+			[expect.objectContaining({ totalPrice: expectedDays * 1000 })],
+			expect.any(Object),
 		);
 	});
 });

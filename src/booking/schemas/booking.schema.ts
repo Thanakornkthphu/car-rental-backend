@@ -20,6 +20,9 @@ export class Booking {
     @Prop({ required: true })
     totalPrice: number;
 
+    @Prop()
+    expiresAt?: Date;
+
     @Prop({
         default: 'pending',
         enum: ['pending', 'confirmed', 'completed', 'cancelled'],

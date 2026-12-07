@@ -6,12 +6,13 @@ import {
 } from '@nestjs/common';
 import { CreateCarDto } from './dto/create-car.dto';
 import { UpdateCarDto } from './dto/update-car.dto';
-import { isValidObjectId, Model } from 'mongoose';
+import { ClientSession, isValidObjectId, Model } from 'mongoose';
 import { isDuplicateKeyError } from '../Utils/Utils';
 import { Car, CarDocument } from './schemas/car.schema';
 import { InjectModel } from '@nestjs/mongoose';
 import { Booking, BookingDocument } from '../booking/schemas/booking.schema';
 import { QueryCarDto } from './dto/query-car.dto';
+import { expirePendingBookings } from '../booking/booking-expiry.util';
 
 @Injectable()
 export class CarService {
@@ -54,6 +55,7 @@ export class CarService {
 			throw new BadRequestException('End date must be after start date');
 		}
 
+		await expirePendingBookings(this.bookingModel);
 		const bookedCarIds = await this.bookingModel.distinct('car', {
 			status: { $ne: 'cancelled' },
 			startDate: { $lte: end },
@@ -79,12 +81,20 @@ export class CarService {
 	}
 
 	// update
+	async lockForBooking(id: string, session: ClientSession): Promise<CarDocument> {
+		if (!isValidObjectId(id)) throw new BadRequestException('Invalid car ID');
+		// A shared car write serializes overlapping reservations across API instances.
+		const car = await this.carModel.findByIdAndUpdate(id, { $inc: { __v: 1 } }, { returnDocument: 'after', session }).exec();
+		if (!car) throw new NotFoundException('Car not found');
+		return car;
+	}
+
 	async update(id: string, updateCarDto: UpdateCarDto): Promise<CarDocument> {
 		if (!isValidObjectId(id)) {
 			throw new BadRequestException('Invalid car ID');
 		}
 		try {
-			const result = await this.carModel.findByIdAndUpdate(id, updateCarDto, { new: true }).exec();
+			const result = await this.carModel.findByIdAndUpdate(id, updateCarDto, { returnDocument: 'after', runValidators: true }).exec();
 			if (!result) {
 				throw new NotFoundException('Car not found');
 			}

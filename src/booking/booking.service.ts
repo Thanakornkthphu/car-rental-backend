@@ -1,11 +1,12 @@
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CreateBookingDto } from './dto/create-booking.dto';
 import { UpdateBookingDto } from './dto/update-booking.dto';
-import { InjectModel } from '@nestjs/mongoose';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Booking, BookingDocument } from './schemas/booking.schema';
-import { Model } from 'mongoose';
+import { Connection, Model } from 'mongoose';
 import { CarService } from 'src/car/car.service';
 import { QueryBookingDto } from './dto/qurey-booking.dto';
+import { expirePendingBookings, PAYMENT_WINDOW_MS } from './booking-expiry.util';
 
 @Injectable()
 export class BookingService {
@@ -13,11 +14,14 @@ export class BookingService {
 		@InjectModel(Booking.name) 
 		private readonly bookingModel: Model<BookingDocument>,
 		private readonly carService: CarService,
+		@InjectConnection() private readonly connection: Connection,
 	) {}
 
 	// create booking
 	async create(userId: string, createBookingDto: CreateBookingDto) {
-		const car = await this.carService.findById(createBookingDto.car);
+		await expirePendingBookings(this.bookingModel);
+		return this.connection.transaction(async session => {
+		const car = await this.carService.lockForBooking(createBookingDto.car, session);
 
 		if (!car) {
 			throw new NotFoundException('Car not found');
@@ -39,7 +43,7 @@ export class BookingService {
 			status: { $ne: 'cancelled' },
 			startDate: { $lte: endDate },
 			endDate: { $gte: startDate },
-		}).exec();
+		}).session(session).exec();
 
 		if (existingBooking) {
 			throw new BadRequestException('Car is already booked for this date range');
@@ -54,13 +58,14 @@ export class BookingService {
 
 		const totalPrice = totalDays * car.pricePerDay;
 
-		const booking = await this.bookingModel.create({
+		const [booking] = await this.bookingModel.create([{
 			user: userId,
 			car: car._id,
 			startDate,
 			endDate,
 			totalPrice,
-		})
+			expiresAt: new Date(Date.now() + PAYMENT_WINDOW_MS),
+		}], { session });
 
 		return {
 			message: 'Booking created successfully',
@@ -71,12 +76,15 @@ export class BookingService {
 				endDate: booking.endDate,
 				totalPrice: booking.totalPrice,
 				status: booking.status,
+				expiresAt: booking.expiresAt,
 			},
 		};
+		});
 	}
 
 	// find all bookings
 	async getAll(userId: string, role: string, query: QueryBookingDto) {
+		await expirePendingBookings(this.bookingModel);
 		const { page, limit, sortBy, sortOrder, status } = query;
 
 		const filter: Record<string, string | number | Date> = {}
@@ -124,6 +132,7 @@ export class BookingService {
 
 	// find one booking
 	async findOne(userId: string, role: string, bookingId: string) {
+		await expirePendingBookings(this.bookingModel);
 		const booking = await this.bookingModel.findById(bookingId).populate('car').exec();
 
 		if (!booking) {
@@ -139,12 +148,19 @@ export class BookingService {
 
 	// update booking status (admin only)
 	async update(bookingId: string, updateBookingDto: UpdateBookingDto) {
+		await expirePendingBookings(this.bookingModel);
 		const booking = await this.bookingModel.findById(bookingId).exec();
 
 		if (!booking) {
 			throw new NotFoundException('Booking not found');
 		}
 
+		if (booking.status === 'cancelled' || booking.status === 'completed') {
+			throw new BadRequestException('This booking is already closed');
+		}
+		if (updateBookingDto.status === 'pending') {
+			throw new BadRequestException('A booking cannot be returned to pending');
+		}
 		booking.status = updateBookingDto.status;
 		await booking.save();
 
@@ -162,6 +178,7 @@ export class BookingService {
 	}
 
 	async remove(userId: string, role: string, bookingId: string) {
+		await expirePendingBookings(this.bookingModel);
 		const booking = await this.bookingModel.findById(bookingId).exec();
 
 		if (!booking) {
@@ -172,8 +189,8 @@ export class BookingService {
 			throw new ForbiddenException('You are not allowed to cancel this booking');
 		}
 
-		if (booking.status === 'cancelled') {
-			throw new BadRequestException('Booking is already cancelled');
+		if (booking.status === 'cancelled' || booking.status === 'completed') {
+			throw new BadRequestException('This booking is already closed');
 		}
 
 		booking.status = 'cancelled';

@@ -9,10 +9,11 @@ describe('CarService', () => {
 	let service: CarService;
 	const cars = [{ _id: 'free-car', status: 'available' }];
 	const carModel = { find: jest.fn() };
-	const bookingModel = { distinct: jest.fn() };
+	const bookingModel = { distinct: jest.fn(), updateMany: jest.fn() };
 
 	beforeEach(async () => {
 		jest.clearAllMocks();
+		bookingModel.updateMany.mockReturnValue({ exec: jest.fn().mockResolvedValue({}) });
 		carModel.find.mockReturnValue({ exec: jest.fn().mockResolvedValue(cars) });
 		bookingModel.distinct.mockReturnValue({
 			exec: jest.fn().mockResolvedValue(['booked-car']),
