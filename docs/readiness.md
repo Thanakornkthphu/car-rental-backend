@@ -2,6 +2,12 @@
 
 Requires Node 20.19+ and MongoDB configured as a replica set. Production Atlas credentials are not used by the local test scripts.
 
+## Progress log
+
+**2026-12-28.** Booking search (08) is implemented, with ownership and pagination covered by the local Nest/MongoDB and Postman checks. The Cloudinary audit (10) is read-only and remains open for legacy images. The previous audit found no assets in `prompt-drive/` and deleted nothing.
+
+Previous local verification passed the backend build, 42 unit tests, 12 HTTP flow groups and 31 Postman assertions. Tests were not rerun for this commit. Verification on Render is pending. After deployment, check booking search against the live API and review legacy image references before considering cleanup.
+
 ## New endpoints
 
 | Method | Path | Access | Body |
@@ -16,6 +22,8 @@ Set `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` o
 
 Car cover/gallery editing uses the existing `PATCH /cars/:id` fields `image` and `images` (at most 10). Status is `available` or `coming_soon`. Removing a reference or replacing an avatar retains the stored Cloudinary asset; storage cleanup is separate.
 
+Use the [read-only image audit](image-lifecycle.md) to identify old, unreferenced assets for owner review. It never deletes images automatically.
+
 ## Booking behavior
 
 Pending reservations hold a car for 15 minutes. New responses include `expiresAt`; older pending records use `createdAt + 15 minutes`. Availability, booking and payment requests cancel elapsed holds without deleting their history. A failed demo payment keeps the original booking so its owner can retry or cancel.
@@ -23,6 +31,8 @@ Pending reservations hold a car for 15 minutes. New responses include `expiresAt
 Creation serializes reservations through a shared car write inside a MongoDB transaction. Payment records and booking confirmation are committed together; concurrent successful attempts cannot duplicate payment. Completed/cancelled bookings cannot be reopened or cancelled again. The existing inclusive overlap rule and three-hour billing grace period are preserved.
 
 Payments remain simulated. Only `4111111111111111` succeeds; `4000000000000002` declines. Do not use real card details.
+
+`GET /booking?search=Toyota%20Camry&page=1&limit=10` applies a case-insensitive literal search to car brand/model or a partial booking ID before counting and paginating. Search is optional and limited to 100 characters; punctuation is treated literally. Status and ownership restrictions still apply. `meta.searchApplied` is true when a non-empty search was applied; clients can distinguish this release from older deployments that ignore the query. Sorting includes the booking ID as a stable tie-breaker.
 
 ## Run checks
 

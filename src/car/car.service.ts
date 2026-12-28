@@ -68,6 +68,12 @@ export class CarService {
 		}).exec();
 	}
 
+	async findIdsByName(literalPattern: string) {
+		return this.carModel.distinct('_id', {
+			$expr: { $regexMatch: { input: { $concat: ['$brand', ' ', '$model'] }, regex: literalPattern, options: 'i' } },
+		}).exec();
+	}
+
 	// find by id
 	async findById(id: string): Promise<CarDocument> {
 		if (!isValidObjectId(id)) {

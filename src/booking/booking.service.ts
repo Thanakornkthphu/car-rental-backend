@@ -86,8 +86,9 @@ export class BookingService {
 	async getAll(userId: string, role: string, query: QueryBookingDto) {
 		await expirePendingBookings(this.bookingModel);
 		const { page, limit, sortBy, sortOrder, status } = query;
+		const search = query.search?.trim();
 
-		const filter: Record<string, string | number | Date> = {}
+		const filter: Record<string, unknown> = {}
 
 		if (role !== 'admin') {
 			filter.user = userId;
@@ -95,6 +96,14 @@ export class BookingService {
 
 		if (status) {
 			filter.status = status;
+		}
+		if (search) {
+			const pattern = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+			const carIds = await this.carService.findIdsByName(pattern);
+			filter.$or = [
+				{ car: { $in: carIds } },
+				{ $expr: { $regexMatch: { input: { $toString: '$_id' }, regex: pattern, options: 'i' } } },
+			];
 		}
 
 		const pageNumber = parseInt(page ?? '1') || 1;
@@ -109,7 +118,7 @@ export class BookingService {
 		const bookingsQuery = this.bookingModel
 			.find(filter)
 			.populate('car')
-			.sort({ [sortByString]: sortOrderNumber })
+			.sort({ [sortByString]: sortOrderNumber, _id: sortOrderNumber })
 			.skip(skip)
 			.limit(limitNumber)
 			.exec()
@@ -122,6 +131,7 @@ export class BookingService {
 			message: 'Bookings fetched successfully',
 			data: bookings,
 			meta: {
+				searchApplied: Boolean(search),
 				total,
 				page,
 				limit,

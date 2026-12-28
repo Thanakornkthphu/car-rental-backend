@@ -1,7 +1,14 @@
-import { IsEnum, IsOptional, IsString } from "class-validator";
+import { IsEnum, IsOptional, IsString, MaxLength } from "class-validator";
+import { ApiPropertyOptional } from '@nestjs/swagger';
 
 
 export class QueryBookingDto {
+    @ApiPropertyOptional({ description: 'Case-insensitive literal search by car name or booking ID', maxLength: 100 })
+    @IsOptional()
+    @IsString()
+    @MaxLength(100)
+    search?: string;
+
     @IsOptional()
     @IsString()
     page?: string;
