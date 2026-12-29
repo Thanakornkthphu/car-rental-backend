@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -7,6 +7,8 @@ export interface UploadedImage { buffer: Buffer; mimetype: string; size: number;
 
 @Injectable()
 export class ImageService {
+  private readonly logger = new Logger(ImageService.name);
+
   constructor(private readonly config: ConfigService) {}
 
   async upload(file: UploadedImage | undefined, folder: 'avatars' | 'cars'): Promise<string> {
@@ -33,15 +35,26 @@ export class ImageService {
     body.set('api_key', apiKey);
     body.set('signature', signature);
     body.set('file', new Blob([new Uint8Array(data)], { type: mime }), 'image');
+    let reason = 'network or timeout';
     try {
       const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
         method: 'POST', body, signal: AbortSignal.timeout(20_000),
       });
-      if (!response.ok) throw new Error('Upload rejected');
+      if (!response.ok) {
+        reason = `HTTP ${response.status}`;
+        const detail = response.headers.get('x-cld-error') ?? await response.text();
+        if (/cloud.?name|unknown api key/i.test(detail)) reason += ' (check cloud name and API key)';
+        else if (/invalid signature/i.test(detail)) reason += ' (check API secret and signature)';
+        else if (/invalid image/i.test(detail)) reason += ' (invalid image)';
+        throw new Error('Upload rejected');
+      }
+      reason = 'invalid response';
       const result = await response.json() as { secure_url?: string };
+      reason = 'unexpected secure URL';
       if (!result.secure_url?.startsWith(`https://res.cloudinary.com/${cloudName}/image/upload/`)) throw new Error('Invalid image URL');
       return result.secure_url;
     } catch {
+      this.logger.error(`Cloudinary upload failed: ${reason}`);
       throw new ServiceUnavailableException('Unable to upload the image. Please try again.');
     }
   }
